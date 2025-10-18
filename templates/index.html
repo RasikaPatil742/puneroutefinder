@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pune Smart Route Finder</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;600&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      margin: 0;
+      font-family: "Poppins", sans-serif;
+      background: linear-gradient(135deg, #ececec, #f9f9f9);
+      color: #333;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    header {
+      text-align: center;
+      background: rgba(255, 255, 255, 0.7);
+      backdrop-filter: blur(10px);
+      font-weight: 600;
+      padding: 15px;
+      font-size: 1.5rem;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.1);
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      background: rgba(255, 255, 255, 0.6);
+      backdrop-filter: blur(12px);
+      padding: 12px;
+      border-radius: 12px;
+      width: 90%;
+      margin: 12px auto;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+
+    input, button, select {
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      padding: 8px 12px;
+      font-size: 0.95rem;
+      transition: 0.3s;
+      font-family: "Poppins", sans-serif;
+    }
+
+    input {
+      width: 150px;
+      background: rgba(255,255,255,0.8);
+    }
+
+    input:focus {
+      border-color: #777;
+      outline: none;
+    }
+
+    button {
+      background: #ddd;
+      color: #333;
+      cursor: pointer;
+      font-weight: 500;
+    }
+
+    button:hover {
+      background: #bbb;
+    }
+
+    #map {
+      flex: 1;
+      width: 100%;
+    }
+
+    #info {
+      background: rgba(255, 255, 255, 0.7);
+      backdrop-filter: blur(8px);
+      text-align: center;
+      padding: 10px;
+      font-size: 0.95rem;
+      border-top: 1px solid #ccc;
+    }
+
+    #summary {
+      text-align: center;
+      padding: 12px;
+      background: rgba(250, 250, 250, 0.7);
+      margin: 10px auto;
+      width: 80%;
+      border-radius: 12px;
+      box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+      display: none;
+    }
+
+    .spinner {
+      border: 3px solid #f3f3f3;
+      border-top: 3px solid #555;
+      border-radius: 50%;
+      width: 30px;
+      height: 30px;
+      animation: spin 1s linear infinite;
+      margin: 10px auto;
+      display: none;
+    }
+
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+
+    .dark-mode {
+      background: #1e1e1e;
+      color: #eee;
+    }
+
+    .dark-mode header, .dark-mode .controls, .dark-mode #summary {
+      background: rgba(40, 40, 40, 0.7);
+    }
+
+    .dark-mode input, .dark-mode button {
+      background: #333;
+      color: #eee;
+      border-color: #555;
+    }
+
+  </style>
+</head>
+
+<body>
+  <header>🗺️ Pune Smart Route Finder</header>
+
+  <div class="controls">
+    <input type="text" id="source" placeholder="Source" list="places" />
+    <button onclick="useMyLocation()">📍</button>
+    <button onclick="swapInputs()">🔄</button>
+    <input type="text" id="destination" placeholder="Destination" list="places" />
+    <datalist id="places">
+      <option value="Kothrud">
+      <option value="Swargate">
+      <option value="Shivajinagar">
+      <option value="Pimpri">
+      <option value="Viman Nagar">
+      <option value="Hinjewadi">
+      <option value="Hadapsar">
+      <option value="Koregaon Park">
+    </datalist>
+    <button onclick="findRoute()">Find Route</button>
+    <button onclick="clearRoute()">Clear</button>
+    <button onclick="toggleTheme()">🌗</button>
+  </div>
+
+  <div class="spinner" id="loader"></div>
+  <div id="map"></div>
+  <div id="summary"></div>
+  <div id="info">Enter a source and destination to view your route.</div>
+
+  <script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+  <script>
+    let map = L.map("map").setView([18.5204, 73.8567], 12);
+    let routeLine;
+
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap'
+    }).addTo(map);
+
+    async function findRoute() {
+      const source = document.getElementById("source").value.trim();
+      const destination = document.getElementById("destination").value.trim();
+      const loader = document.getElementById("loader");
+      const summary = document.getElementById("summary");
+      loader.style.display = "block";
+      summary.style.display = "none";
+
+      if (!source || !destination) {
+        document.getElementById("info").textContent = "Please enter both source and destination.";
+        loader.style.display = "none";
+        return;
+      }
+
+      try {
+        const res = await fetch("/find-route", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ source, destination })
+        });
+        const data = await res.json();
+        loader.style.display = "none";
+
+        if (data.error) {
+          document.getElementById("info").textContent = data.error;
+          return;
+        }
+
+        if (routeLine) map.removeLayer(routeLine);
+        routeLine = L.polyline(data.path, { color: "#555", weight: 5 }).addTo(map);
+        map.fitBounds(routeLine.getBounds());
+
+        document.getElementById("info").textContent = `Route Found ✅`;
+        summary.style.display = "block";
+        summary.innerHTML = `
+          <strong>From:</strong> ${source} <br>
+          <strong>To:</strong> ${destination} <br>
+          <strong>Distance:</strong> ${data.distance} km <br>
+          <strong>Estimated Time:</strong> ${(data.distance / 40 * 60).toFixed(1)} mins
+        `;
+      } catch (err) {
+        loader.style.display = "none";
+        document.getElementById("info").textContent = "Couldn't fetch route. Try again.";
+      }
+    }
+
+    function swapInputs() {
+      const src = document.getElementById("source");
+      const dest = document.getElementById("destination");
+      [src.value, dest.value] = [dest.value, src.value];
+    }
+
+    function clearRoute() {
+      document.getElementById("source").value = "";
+      document.getElementById("destination").value = "";
+      document.getElementById("summary").style.display = "none";
+      document.getElementById("info").textContent = "Enter a source and destination to view your route.";
+      if (routeLine) map.removeLayer(routeLine);
+    }
+
+    function toggleTheme() {
+      document.body.classList.toggle("dark-mode");
+    }
+
+    function useMyLocation() {
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(pos => {
+          const { latitude, longitude } = pos.coords;
+          document.getElementById("source").value = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+          L.marker([latitude, longitude]).addTo(map).bindPopup("📍 Your Location").openPopup();
+          map.setView([latitude, longitude], 13);
+        });
+      } else {
+        alert("Geolocation not supported by your browser.");
+      }
+    }
+  </script>
+</body>
+</html>
+
